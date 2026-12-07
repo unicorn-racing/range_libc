@@ -1340,6 +1340,17 @@ namespace ranges {
 		}
 
 		float ANIL calc_range(float x, float y, float heading) {
+			// the CDDT lookup does not always honor max_range on its own (#11)
+			return std::min(calc_range_unclamped(x, y, heading), max_range);
+		}
+
+		float ANIL calc_range_unclamped(float x, float y, float heading) {
+			// Match Bresenham: an occupied start cell is a range of 0. This has to
+			// happen before the empty-bin returns below, which otherwise report
+			// max_range for a cell whose edges lie in other bins.
+			if (map.isOccupied((int)x, (int)y))
+				return 0.0;
+
 			#if _USE_LRU_CACHE
 			int theta_key = (int) roundf(heading * theta_discretization_div_M_2PI);
 			// int theta_key = angle_index;
@@ -1407,11 +1418,6 @@ namespace ranges {
 					return val;
 				}
 
-				// the query point is on top of a occupied pixel
-				// this call is here rather than at the beginning, because it is apparently more efficient.
-				// I presume that this has to do with the previous two return statements
-				if (map.grid[x][y]) { return 0.0; }
-
 				if (high > _BINARY_SEARCH_THRESHOLD) {
 					int index = std::upper_bound(lut_bin->begin(), lut_bin->end(), lut_space_x) - lut_bin->begin();
 					assert(index > 0); // if index is 0, this will segfault. that should never happen, though.
@@ -1469,10 +1475,6 @@ namespace ranges {
 					#endif
 					return val;
 				}
-				// the query point is on top of a occupied pixel
-				// this call is here rather than at the beginning, because it is apparently more efficient.
-				// I presume that this has to do with the previous two return statements
-				if (map.grid[x][y]) { return 0.0; }
 
 				if (high > _BINARY_SEARCH_THRESHOLD) {
 					// once the binary search terminates, the next greatest element is indicated by 'val'
@@ -1519,6 +1521,16 @@ namespace ranges {
 		// it is efficient to do both at the same time, rather than both
 		// independently if they are both required
 		std::pair<float,float> calc_range_pair(float x, float y, float heading) {
+			std::pair<float,float> r = calc_range_pair_unclamped(x, y, heading);
+			return std::make_pair(std::min(r.first, max_range), std::min(r.second, max_range));
+		}
+
+		std::pair<float,float> calc_range_pair_unclamped(float x, float y, float heading) {
+			// Same occupied-start rule as calc_range_unclamped. Checked first so an
+			// empty bin cannot report max_range from inside an obstacle.
+			if (map.isOccupied((int)x, (int)y))
+				return std::make_pair(0.0f, 0.0f);
+
 			int angle_index;
 			float discrete_theta;
 			bool is_flipped;
@@ -1553,10 +1565,6 @@ namespace ranges {
 					return std::make_pair(max_range, std::min(max_range, (*lut_bin)[low] - lut_space_x));
 				if ((*lut_bin)[high]< lut_space_x) 
 					return std::make_pair(lut_space_x - (*lut_bin)[high], max_range);
-				// the query point is on top of a occupied pixel
-				// this call is here rather than at the beginning, because it is apparently more efficient.
-				// I presume that this has to do with the previous two return statements
-				if (map.grid[x][y]) { return std::make_pair(0.0,0.0); }
 
 				float val;
 				int index;
@@ -1604,12 +1612,6 @@ namespace ranges {
 				// if ((*lut_bin)[high] + max_range < lut_space_x) return std::make_pair(max_range, max_range);
 				if ((*lut_bin)[high] < lut_space_x) 
 					return std::make_pair(max_range, std::min(max_range, lut_space_x - (*lut_bin)[high]));
-				// TODO might need another early return case here
-					// return std::make_pair(max_range, std::min(max_range, lut_space_x - (*lut_bin)[high]));
-				// the query point is on top of a occupied pixel
-				// this call is here rather than at the beginning, because it is apparently more efficient.
-				// I presume that this has to do with the previous two return statements
-				if (map.grid[x][y]) { std::make_pair(0.0, 0.0); }
 
 				float val;
 				int index;
